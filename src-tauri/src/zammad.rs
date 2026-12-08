@@ -4,6 +4,28 @@ use reqwest::{redirect::Policy, Client, RequestBuilder, StatusCode};
 use std::time::Duration;
 use url::Url;
 
+fn default_scheme_for_input(trimmed: &str) -> &'static str {
+    let host_part = trimmed
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if host_part == "localhost"
+        || host_part.ends_with(".local")
+        || host_part.ends_with(".lan")
+        || host_part.ends_with(".internal")
+        || host_part.parse::<std::net::IpAddr>().is_ok()
+    {
+        "http"
+    } else {
+        "https"
+    }
+}
+
 pub fn normalize_and_validate_server_url(raw: &str) -> Result<String, AppError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -15,7 +37,8 @@ pub fn normalize_and_validate_server_url(raw: &str) -> Result<String, AppError> 
     let candidate = if trimmed.contains("://") {
         trimmed.to_string()
     } else {
-        format!("https://{trimmed}")
+        let scheme = default_scheme_for_input(trimmed);
+        format!("{scheme}://{trimmed}")
     };
 
     let parsed = Url::parse(&candidate)
@@ -200,8 +223,12 @@ mod tests {
             "https://helpdesk.example.com"
         );
         assert_eq!(
-            normalize_and_validate_server_url("http://10.8.0.12:3000/zammad/").unwrap(),
-            "http://10.8.0.12:3000/zammad"
+            normalize_and_validate_server_url("http://192.168.7.29:8080/").unwrap(),
+            "http://192.168.7.29:8080"
+        );
+        assert_eq!(
+            normalize_and_validate_server_url("192.168.7.29:8080").unwrap(),
+            "http://192.168.7.29:8080"
         );
         assert_eq!(
             normalize_and_validate_server_url("helpdesk.example.com:8443/zammad/").unwrap(),

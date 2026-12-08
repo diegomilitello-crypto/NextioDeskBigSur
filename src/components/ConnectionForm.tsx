@@ -50,7 +50,7 @@ export function ConnectionForm({
   onConnected,
   onProfilesChanged,
 }: ConnectionFormProps) {
-  const [serverUrl, setServerUrl] = useState("");
+  const [serverUrl, setServerUrl] = useState("http://192.168.7.29:8080");
   const [authMethod, setAuthMethod] = useState<AuthMethod>("token");
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("");
@@ -67,9 +67,11 @@ export function ConnectionForm({
     null
   );
 
-  const isPlainHttp = useMemo(() => {
+  const protocolMode = useMemo(() => {
     const trimmed = serverUrl.trim().toLowerCase();
-    return trimmed.startsWith("http://");
+    if (trimmed.startsWith("https://")) return "https";
+    if (trimmed.startsWith("http://")) return "http";
+    return "auto";
   }, [serverUrl]);
 
   const buildPayload = (): ConnectInput => ({
@@ -245,23 +247,27 @@ export function ConnectionForm({
               <input
                 id="server-url"
                 type="text"
-                placeholder="https://support.azienda.it oppure http://10.8.0.5"
+                placeholder="http://192.168.7.29:8080"
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
                 autoComplete="url"
                 required
               />
               <span
-                className={`https-pill ${isPlainHttp ? "warn" : "secure"}`}
+                className={`https-pill ${protocolMode === "https" ? "secure" : "warn"}`}
               >
                 <Lock size={12} />
-                {isPlainHttp ? "HTTP · VPN" : "HTTPS"}
+                {protocolMode === "https"
+                  ? "HTTPS"
+                  : protocolMode === "http"
+                    ? "HTTP · LAN/VPN"
+                    : "HTTP / HTTPS"}
               </span>
             </div>
-            {isPlainHttp && (
+            {protocolMode === "http" && (
               <span className="field-hint">
-                Connessione <code>http://</code> abilitata per reti private e
-                VPN.
+                Modalità <code>http://</code> attiva per VPN aziendale o rete
+                LAN privata.
               </span>
             )}
           </div>
