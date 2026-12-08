@@ -1,0 +1,73 @@
+name: Build macOS Big Sur (.app & .dmg)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-macos-bigsur:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Rust (Universal Intel + Apple Silicon)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Typecheck and build frontend
+        run: npm run build
+
+      - name: Generate Tauri app icons
+        run: npx tauri icon src-tauri/app-icon.png
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Universal macOS Big Sur bundle (.app & .dmg)
+        run: npx tauri build --target universal-apple-darwin
+
+      - name: Package .app archive
+        run: |
+          BUNDLE_DIR="src-tauri/target/universal-apple-darwin/release/bundle"
+          mkdir -p artifacts
+          cp "$BUNDLE_DIR"/dmg/*.dmg artifacts/
+          ditto -c -k --sequesterRsrc --keepParent "$BUNDLE_DIR/macos/Nextio Desk.app" "artifacts/Nextio-Desk-macOS-BigSur-universal.app.zip"
+
+      - name: Upload macOS Big Sur artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nextio-Desk-macOS-BigSur
+          path: artifacts/*
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
