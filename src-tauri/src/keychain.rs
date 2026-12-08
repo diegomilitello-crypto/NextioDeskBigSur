@@ -22,7 +22,9 @@ pub fn make_profile_id(
     let canonical = format!("{server_url}|{method_tag}|{identity}");
     let hash = fnv1a_64(canonical.as_bytes());
     let host_slug: String = server_url
-        .trim_start_matches("https://")
+        .strip_prefix("https://")
+        .or_else(|| server_url.strip_prefix("http://"))
+        .unwrap_or(server_url)
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
         .take(28)

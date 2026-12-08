@@ -388,7 +388,7 @@ code,
 
 .input-with-icon input {
   padding-left: 34px;
-  padding-right: 76px;
+  padding-right: 98px;
 }
 
 .https-pill {
@@ -409,8 +409,8 @@ code,
 }
 
 .https-pill.warn {
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .toggle-secret-btn {
@@ -424,9 +424,9 @@ code,
   display: inline-flex;
 }
 
-.field-warning {
+.field-hint {
   font-size: 12px;
-  color: var(--danger);
+  color: var(--text-secondary);
 }
 
 .segmented-control {

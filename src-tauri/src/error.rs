@@ -6,9 +6,6 @@ pub enum AppError {
     #[error("URL del server non valido: {0}")]
     InvalidUrl(String),
 
-    #[error("È richiesta una connessione HTTPS sicura (`https://`). HTTP non è consentito.")]
-    HttpsRequired,
-
     #[error("{0}")]
     Validation(String),
 
@@ -50,7 +47,6 @@ impl Serialize for AppError {
     {
         let code = match self {
             AppError::InvalidUrl(_) => "invalid_url",
-            AppError::HttpsRequired => "https_required",
             AppError::Validation(_) => "validation",
             AppError::Unauthorized(_) => "unauthorized",
             AppError::Forbidden(_) => "forbidden",

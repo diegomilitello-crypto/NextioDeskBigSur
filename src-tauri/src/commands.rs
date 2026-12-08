@@ -4,7 +4,7 @@ use crate::models::{
     AuthMethod, AuthSecret, ConnectInput, ConnectionSession, SavedProfileMetadata,
     TestConnectionResult, ZammadOverview,
 };
-use crate::zammad::{normalize_and_validate_https_url, ZammadClient};
+use crate::zammad::{normalize_and_validate_server_url, ZammadClient};
 use chrono::Utc;
 use std::time::Instant;
 use tauri::{AppHandle, State};
@@ -63,7 +63,9 @@ fn default_label(server_url: &str, custom: Option<&str>) -> String {
         return label.to_string();
     }
     server_url
-        .trim_start_matches("https://")
+        .strip_prefix("https://")
+        .or_else(|| server_url.strip_prefix("http://"))
+        .unwrap_or(server_url)
         .split('/')
         .next()
         .unwrap_or("Zammad")
@@ -80,7 +82,7 @@ pub async fn test_connection(
     input: ConnectInput,
     state: State<'_, AppState>,
 ) -> Result<TestConnectionResult, AppError> {
-    let server_url = normalize_and_validate_https_url(&input.server_url)?;
+    let server_url = normalize_and_validate_server_url(&input.server_url)?;
     let secret = build_secret(&input)?;
     let start = Instant::now();
 
@@ -107,7 +109,7 @@ pub async fn connect_zammad(
     input: ConnectInput,
     state: State<'_, AppState>,
 ) -> Result<ConnectionSession, AppError> {
-    let server_url = normalize_and_validate_https_url(&input.server_url)?;
+    let server_url = normalize_and_validate_server_url(&input.server_url)?;
     let secret = build_secret(&input)?;
     let user = state.client.verify_agent(&server_url, &secret).await?;
     let now = Utc::now().to_rfc3339();

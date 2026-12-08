@@ -50,7 +50,7 @@ export function ConnectionForm({
   onConnected,
   onProfilesChanged,
 }: ConnectionFormProps) {
-  const [serverUrl, setServerUrl] = useState("https://");
+  const [serverUrl, setServerUrl] = useState("");
   const [authMethod, setAuthMethod] = useState<AuthMethod>("token");
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("");
@@ -67,7 +67,7 @@ export function ConnectionForm({
     null
   );
 
-  const isHttpWarning = useMemo(() => {
+  const isPlainHttp = useMemo(() => {
     const trimmed = serverUrl.trim().toLowerCase();
     return trimmed.startsWith("http://");
   }, [serverUrl]);
@@ -163,8 +163,8 @@ export function ConnectionForm({
           <div className="empty-profiles">
             <KeyRound size={20} />
             <p>
-              Nessun account salvato nel Portachiavi. Configura un server
-              Zammad HTTPS qui accanto.
+              Nessun account salvato nel Portachiavi. Configura il tuo server
+              Zammad (HTTPS o HTTP su VPN) qui accanto.
             </p>
           </div>
         ) : (
@@ -232,35 +232,36 @@ export function ConnectionForm({
           <div className="card-header">
             <h2>Connessione diretta a Zammad</h2>
             <p>
-              Collegati al tuo server Zammad tramite HTTPS sicuro. I segreti
-              vengono salvati esclusivamente nel Portachiavi di macOS (Keychain).
+              Collegati al tuo server Zammad via HTTPS o HTTP (es. su rete VPN).
+              I segreti vengono salvati esclusivamente nel Portachiavi di macOS
+              (Keychain).
             </p>
           </div>
 
           <div className="form-field">
-            <label htmlFor="server-url">URL Server Zammad (HTTPS)</label>
+            <label htmlFor="server-url">URL Server Zammad</label>
             <div className="input-with-icon">
               <Server size={16} />
               <input
                 id="server-url"
                 type="text"
-                placeholder="https://support.azienda.it"
+                placeholder="https://support.azienda.it oppure http://10.8.0.5"
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
                 autoComplete="url"
                 required
               />
               <span
-                className={`https-pill ${isHttpWarning ? "warn" : "secure"}`}
+                className={`https-pill ${isPlainHttp ? "warn" : "secure"}`}
               >
                 <Lock size={12} />
-                {isHttpWarning ? "Solo HTTPS" : "TLS"}
+                {isPlainHttp ? "HTTP · VPN" : "HTTPS"}
               </span>
             </div>
-            {isHttpWarning && (
-              <span className="field-warning">
-                Il protocollo <code>http://</code> non è consentito: utilizza{" "}
-                <code>https://</code>.
+            {isPlainHttp && (
+              <span className="field-hint">
+                Connessione <code>http://</code> abilitata per reti private e
+                VPN.
               </span>
             )}
           </div>
@@ -393,7 +394,7 @@ export function ConnectionForm({
             <div className="alert success" role="status">
               <CheckCircle2 size={16} />
               <div>
-                <strong>Connessione HTTPS verificata ({testResult.latency_ms} ms)</strong>
+                <strong>Connessione verificata ({testResult.latency_ms} ms)</strong>
                 <div className="small">
                   Agente: {testResult.user.firstname} {testResult.user.lastname}{" "}
                   ({testResult.user.login})
@@ -409,7 +410,7 @@ export function ConnectionForm({
             <button
               type="button"
               className="btn secondary"
-              disabled={busyAction !== null || isHttpWarning}
+              disabled={busyAction !== null}
               onClick={handleTest}
             >
               {busyAction === "test" ? (
@@ -423,7 +424,7 @@ export function ConnectionForm({
             <button
               type="submit"
               className="btn primary"
-              disabled={busyAction !== null || isHttpWarning}
+              disabled={busyAction !== null}
             >
               {busyAction === "connect" ? (
                 <>

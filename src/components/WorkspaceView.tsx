@@ -65,13 +65,17 @@ export function WorkspaceView({ session, onDisconnected }: WorkspaceViewProps) {
 
   const groupCount = Object.keys(session.user.group_ids || {}).length;
 
+  const isHttps = session.server_url.startsWith("https://");
+
   return (
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
         <div className="server-status-card">
           <div className="status-row">
             <span className="status-dot online" />
-            <span className="status-label">Connesso via HTTPS</span>
+            <span className="status-label">
+              {isHttps ? "Connesso via HTTPS" : "Connesso via HTTP (VPN)"}
+            </span>
           </div>
           <div className="mono server-host">{session.server_url}</div>
           <div className="keychain-pill">
@@ -185,7 +189,8 @@ export function WorkspaceView({ session, onDisconnected }: WorkspaceViewProps) {
               <div>
                 <dt>Protocollo</dt>
                 <dd className="ok-text">
-                  <CheckCircle2 size={14} /> HTTPS TLS verificato
+                  <CheckCircle2 size={14} />{" "}
+                  {isHttps ? "HTTPS TLS verificato" : "HTTP (rete privata / VPN)"}
                 </dd>
               </div>
               <div>

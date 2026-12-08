@@ -4,7 +4,7 @@ Client desktop nativo (basato su **Tauri v2 + Rust + React**) per **Zammad**, pr
 
 ## Funzionalità implementate
 
-- **Connessione diretta HTTPS obbligatoria**: verifica rigorosa `https://` (rifiuta `http://` e blocca eventuali redirect verso HTTP non cifrato) con supporto ai certificati TLS di sistema (`rustls-tls-native-roots`).
+- **Connessione diretta HTTPS o HTTP (VPN / rete privata)**: supporta sia server Zammad pubblici in `https://` (con certificati di sistema tramite `rustls-tls-native-roots`) sia istanze interne raggiungibili via VPN in `http://`, bloccando comunque downgrade silenziosi da HTTPS a HTTP.
 - **Autenticazione agente Zammad (`/api/v1/users/me`)**:
   - **Personal API Token** (`Authorization: Token token=...`) — consigliato
   - **Username / Email e Password** (HTTP Basic Auth)

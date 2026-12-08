@@ -4,7 +4,7 @@ use reqwest::{redirect::Policy, Client, RequestBuilder, StatusCode};
 use std::time::Duration;
 use url::Url;
 
-pub fn normalize_and_validate_https_url(raw: &str) -> Result<String, AppError> {
+pub fn normalize_and_validate_server_url(raw: &str) -> Result<String, AppError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(AppError::InvalidUrl(
@@ -21,8 +21,11 @@ pub fn normalize_and_validate_https_url(raw: &str) -> Result<String, AppError> {
     let parsed = Url::parse(&candidate)
         .map_err(|e| AppError::InvalidUrl(format!("Formato URL non valido: {e}")))?;
 
-    if parsed.scheme() != "https" {
-        return Err(AppError::HttpsRequired);
+    let scheme = parsed.scheme();
+    if !matches!(scheme, "http" | "https") {
+        return Err(AppError::InvalidUrl(
+            "Protocollo non supportato: usa http:// (es. via VPN) oppure https://.".into(),
+        ));
     }
 
     let host = parsed
@@ -32,7 +35,7 @@ pub fn normalize_and_validate_https_url(raw: &str) -> Result<String, AppError> {
         return Err(AppError::InvalidUrl("Host del server mancante.".into()));
     }
 
-    let mut clean = format!("https://{host}");
+    let mut clean = format!("{scheme}://{host}");
     if let Some(port) = parsed.port() {
         clean.push(':');
         clean.push_str(&port.to_string());
@@ -53,13 +56,17 @@ pub struct ZammadClient {
 impl ZammadClient {
     pub fn new() -> Result<Self, AppError> {
         let policy = Policy::custom(|attempt| {
-            // Never allow redirects to downgrade from HTTPS to HTTP.
             if attempt.previous().len() >= 4 {
                 attempt.stop()
-            } else if attempt.url().scheme() == "https" {
-                attempt.follow()
             } else {
-                attempt.stop()
+                // Allow HTTP (e.g. over VPN) and HTTPS, but block silent HTTPS -> HTTP downgrades.
+                let downgraded = attempt.previous().iter().any(|u| u.scheme() == "https")
+                    && attempt.url().scheme() == "http";
+                if downgraded || !matches!(attempt.url().scheme(), "http" | "https") {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
             }
         });
 
@@ -187,25 +194,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_https_and_normalizes_trailing_slash() {
+    fn accepts_http_and_https_and_normalizes_trailing_slash() {
         assert_eq!(
-            normalize_and_validate_https_url("https://helpdesk.example.com/").unwrap(),
+            normalize_and_validate_server_url("https://helpdesk.example.com/").unwrap(),
             "https://helpdesk.example.com"
         );
         assert_eq!(
-            normalize_and_validate_https_url("helpdesk.example.com:8443/zammad/").unwrap(),
+            normalize_and_validate_server_url("http://10.8.0.12:3000/zammad/").unwrap(),
+            "http://10.8.0.12:3000/zammad"
+        );
+        assert_eq!(
+            normalize_and_validate_server_url("helpdesk.example.com:8443/zammad/").unwrap(),
             "https://helpdesk.example.com:8443/zammad"
         );
     }
 
     #[test]
-    fn rejects_plain_http_and_empty_urls() {
+    fn rejects_unsupported_schemes_and_empty_urls() {
         assert!(matches!(
-            normalize_and_validate_https_url("http://helpdesk.example.com"),
-            Err(AppError::HttpsRequired)
+            normalize_and_validate_server_url("ftp://helpdesk.example.com"),
+            Err(AppError::InvalidUrl(_))
         ));
         assert!(matches!(
-            normalize_and_validate_https_url("   "),
+            normalize_and_validate_server_url("   "),
             Err(AppError::InvalidUrl(_))
         ));
     }
