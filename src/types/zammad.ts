@@ -4,6 +4,7 @@ export interface SavedProfileMetadata {
   id: string;
   label: string;
   server_url: string;
+  proxy_url?: string | null;
   auth_method: AuthMethod;
   username: string | null;
   agent_name: string;
@@ -13,6 +14,7 @@ export interface SavedProfileMetadata {
 
 export interface ConnectInput {
   server_url: string;
+  proxy_url?: string;
   auth_method: AuthMethod;
   token?: string;
   username?: string;
@@ -46,6 +48,7 @@ export interface ZammadOverview {
 export interface ConnectionSession {
   profile_id: string | null;
   server_url: string;
+  proxy_url?: string | null;
   auth_method: AuthMethod;
   saved_in_keychain: boolean;
   user: ZammadUser;

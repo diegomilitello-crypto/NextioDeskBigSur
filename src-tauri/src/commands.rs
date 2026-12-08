@@ -4,7 +4,10 @@ use crate::models::{
     AuthMethod, AuthSecret, ConnectInput, ConnectionSession, SavedProfileMetadata,
     TestConnectionResult, ZammadOverview,
 };
-use crate::zammad::{normalize_and_validate_server_url, ZammadClient};
+use crate::zammad::{
+    detect_macos_proxy_for_url, normalize_and_validate_server_url, normalize_optional_proxy_url,
+    ZammadClient,
+};
 use chrono::Utc;
 use std::time::Instant;
 use tauri::{AppHandle, State};
@@ -73,6 +76,12 @@ fn default_label(server_url: &str, custom: Option<&str>) -> String {
 }
 
 #[tauri::command]
+pub async fn detect_system_proxy(server_url: String) -> Option<String> {
+    let normalized = normalize_and_validate_server_url(&server_url).ok()?;
+    detect_macos_proxy_for_url(&normalized)
+}
+
+#[tauri::command]
 pub async fn list_profiles(app: AppHandle) -> Result<Vec<SavedProfileMetadata>, AppError> {
     keychain::list_profiles(&app)
 }
@@ -83,13 +92,17 @@ pub async fn test_connection(
     state: State<'_, AppState>,
 ) -> Result<TestConnectionResult, AppError> {
     let server_url = normalize_and_validate_server_url(&input.server_url)?;
+    let proxy_url = normalize_optional_proxy_url(input.proxy_url.as_deref())?;
     let secret = build_secret(&input)?;
     let start = Instant::now();
 
-    let user = state.client.verify_agent(&server_url, &secret).await?;
+    let user = state
+        .client
+        .verify_agent(&server_url, proxy_url.as_deref(), &secret)
+        .await?;
     let overviews_count = state
         .client
-        .fetch_overviews(&server_url, &secret)
+        .fetch_overviews(&server_url, proxy_url.as_deref(), &secret)
         .await
         .ok()
         .map(|items| items.len());
@@ -110,8 +123,12 @@ pub async fn connect_zammad(
     state: State<'_, AppState>,
 ) -> Result<ConnectionSession, AppError> {
     let server_url = normalize_and_validate_server_url(&input.server_url)?;
+    let proxy_url = normalize_optional_proxy_url(input.proxy_url.as_deref())?;
     let secret = build_secret(&input)?;
-    let user = state.client.verify_agent(&server_url, &secret).await?;
+    let user = state
+        .client
+        .verify_agent(&server_url, proxy_url.as_deref(), &secret)
+        .await?;
     let now = Utc::now().to_rfc3339();
 
     let profile_id = if input.remember_in_keychain {
@@ -126,6 +143,7 @@ pub async fn connect_zammad(
             id: id.clone(),
             label: default_label(&server_url, input.profile_label.as_deref()),
             server_url: server_url.clone(),
+            proxy_url: proxy_url.clone(),
             auth_method: input.auth_method.clone(),
             username: Some(user.login.clone()),
             agent_name: user.display_name(),
@@ -141,6 +159,7 @@ pub async fn connect_zammad(
     let session = ConnectionSession {
         profile_id,
         server_url,
+        proxy_url,
         auth_method: input.auth_method,
         saved_in_keychain: input.remember_in_keychain,
         user,
@@ -164,7 +183,10 @@ pub async fn reconnect_profile(
 ) -> Result<ConnectionSession, AppError> {
     let mut profile = keychain::get_profile(&app, &profile_id)?;
     let secret = keychain::load_secret(&profile_id)?;
-    let user = state.client.verify_agent(&profile.server_url, &secret).await?;
+    let user = state
+        .client
+        .verify_agent(&profile.server_url, profile.proxy_url.as_deref(), &secret)
+        .await?;
     let now = Utc::now().to_rfc3339();
 
     profile.agent_name = user.display_name();
@@ -176,6 +198,7 @@ pub async fn reconnect_profile(
     let session = ConnectionSession {
         profile_id: Some(profile.id),
         server_url: profile.server_url,
+        proxy_url: profile.proxy_url,
         auth_method: profile.auth_method,
         saved_in_keychain: true,
         user,
@@ -230,11 +253,18 @@ pub async fn get_active_session(
 pub async fn fetch_agent_overviews(
     state: State<'_, AppState>,
 ) -> Result<Vec<ZammadOverview>, AppError> {
-    let (server_url, secret) = {
+    let (server_url, proxy_url, secret) = {
         let guard = state.active.lock().await;
         let active = guard.as_ref().ok_or(AppError::NotConnected)?;
-        (active.session.server_url.clone(), active.secret.clone())
+        (
+            active.session.server_url.clone(),
+            active.session.proxy_url.clone(),
+            active.secret.clone(),
+        )
     };
 
-    state.client.fetch_overviews(&server_url, &secret).await
+    state
+        .client
+        .fetch_overviews(&server_url, proxy_url.as_deref(), &secret)
+        .await
 }

@@ -21,6 +21,12 @@ export function formatApiError(err: unknown): string {
   return "Errore imprevisto durante la comunicazione con il backend.";
 }
 
+export async function detectSystemProxy(
+  serverUrl: string
+): Promise<string | null> {
+  return invoke<string | null>("detect_system_proxy", { serverUrl });
+}
+
 export async function listProfiles(): Promise<SavedProfileMetadata[]> {
   return invoke<SavedProfileMetadata[]>("list_profiles");
 }

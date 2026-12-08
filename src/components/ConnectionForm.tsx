@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -22,6 +22,7 @@ import type {
 import {
   connectZammad,
   deleteProfile,
+  detectSystemProxy,
   formatApiError,
   reconnectProfile,
   testConnection,
@@ -51,6 +52,8 @@ export function ConnectionForm({
   onProfilesChanged,
 }: ConnectionFormProps) {
   const [serverUrl, setServerUrl] = useState("");
+  const [proxyUrl, setProxyUrl] = useState("");
+  const [detectedProxy, setDetectedProxy] = useState<string | null>(null);
   const [authMethod, setAuthMethod] = useState<AuthMethod>("token");
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("");
@@ -74,8 +77,35 @@ export function ConnectionForm({
     return "auto";
   }, [serverUrl]);
 
+  useEffect(() => {
+    const trimmed = serverUrl.trim();
+    if (!trimmed) {
+      setDetectedProxy(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      detectSystemProxy(trimmed)
+        .then((found) => {
+          if (!cancelled) {
+            setDetectedProxy(found ?? null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setDetectedProxy(null);
+          }
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [serverUrl]);
+
   const buildPayload = (): ConnectInput => ({
     server_url: serverUrl,
+    proxy_url: proxyUrl.trim() || undefined,
     auth_method: authMethod,
     token: authMethod === "token" ? token : undefined,
     username: authMethod === "basic" ? username : undefined,
@@ -268,6 +298,24 @@ export function ConnectionForm({
               <span className="field-hint">
                 Modalità <code>http://</code> attiva per VPN aziendale o rete
                 LAN privata.
+              </span>
+            )}
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="proxy-url">Proxy HTTP/HTTPS (opzionale)</label>
+            <input
+              id="proxy-url"
+              type="text"
+              placeholder="Automatico (proxy macOS/VPN) o http://proxy:porta"
+              value={proxyUrl}
+              onChange={(e) => setProxyUrl(e.target.value)}
+              autoComplete="off"
+            />
+            {detectedProxy && !proxyUrl.trim() && (
+              <span className="field-hint">
+                Proxy macOS/VPN rilevato automaticamente:{" "}
+                <code>{detectedProxy}</code>
               </span>
             )}
           </div>

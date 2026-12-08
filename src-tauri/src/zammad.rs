@@ -71,13 +71,167 @@ pub fn normalize_and_validate_server_url(raw: &str) -> Result<String, AppError> 
     Ok(clean)
 }
 
-#[derive(Clone)]
-pub struct ZammadClient {
-    http: Client,
+pub fn normalize_optional_proxy_url(raw: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("http://{trimmed}")
+    };
+
+    let parsed = Url::parse(&candidate)
+        .map_err(|e| AppError::InvalidUrl(format!("Formato URL proxy non valido: {e}")))?;
+
+    let scheme = parsed.scheme();
+    if !matches!(scheme, "http" | "https") {
+        return Err(AppError::InvalidUrl(
+            "Protocollo proxy non supportato: usa http:// oppure https://.".into(),
+        ));
+    }
+
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| AppError::InvalidUrl("Host del proxy mancante.".into()))?;
+    if host.is_empty() {
+        return Err(AppError::InvalidUrl("Host del proxy mancante.".into()));
+    }
+
+    let mut clean = format!("{scheme}://{host}");
+    if let Some(port) = parsed.port() {
+        clean.push(':');
+        clean.push_str(&port.to_string());
+    }
+
+    Ok(Some(clean))
 }
+
+fn is_host_in_exceptions(host: &str, exceptions: &[String]) -> bool {
+    let host_lower = host.to_ascii_lowercase();
+    for pattern in exceptions {
+        let p = pattern.trim().to_ascii_lowercase();
+        if p.is_empty() {
+            continue;
+        }
+        if p == host_lower {
+            return true;
+        }
+        if let Some(suffix) = p.strip_prefix("*.") {
+            if host_lower == suffix || host_lower.ends_with(&format!(".{suffix}")) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn parse_scutil_proxy_output(output: &str, target_url: &str) -> Option<String> {
+    let mut http_enable = false;
+    let mut http_host = String::new();
+    let mut http_port = String::new();
+    let mut https_enable = false;
+    let mut https_host = String::new();
+    let mut https_port = String::new();
+    let mut exceptions: Vec<String> = Vec::new();
+    let mut in_exceptions = false;
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if in_exceptions {
+            if trimmed == "}" {
+                in_exceptions = false;
+                continue;
+            }
+            if let Some((_, val)) = trimmed.split_once(':') {
+                let entry = val.trim();
+                if !entry.is_empty() {
+                    exceptions.push(entry.to_string());
+                }
+            }
+            continue;
+        }
+
+        if let Some((raw_key, raw_val)) = trimmed.split_once(':') {
+            let key = raw_key.trim();
+            let val = raw_val.trim();
+            if key == "ExceptionsList" && val.starts_with("<array>") {
+                in_exceptions = true;
+                continue;
+            }
+            match key {
+                "HTTPEnable" => http_enable = val == "1",
+                "HTTPProxy" => http_host = val.to_string(),
+                "HTTPPort" => http_port = val.to_string(),
+                "HTTPSEnable" => https_enable = val == "1",
+                "HTTPSProxy" => https_host = val.to_string(),
+                "HTTPSPort" => https_port = val.to_string(),
+                _ => {}
+            }
+        }
+    }
+
+    if let Ok(parsed) = Url::parse(target_url) {
+        if let Some(host) = parsed.host_str() {
+            if is_host_in_exceptions(host, &exceptions) {
+                return None;
+            }
+        }
+    }
+
+    let is_https = target_url.trim_start().starts_with("https://");
+    let (enabled, host, port) = if is_https && https_enable && !https_host.is_empty() {
+        (true, https_host, https_port)
+    } else if !is_https && http_enable && !http_host.is_empty() {
+        (true, http_host, http_port)
+    } else if is_https && http_enable && !http_host.is_empty() {
+        (true, http_host, http_port)
+    } else {
+        (false, String::new(), String::new())
+    };
+
+    if !enabled {
+        return None;
+    }
+
+    if port.is_empty() {
+        Some(format!("http://{host}"))
+    } else {
+        Some(format!("http://{host}:{port}"))
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn detect_macos_proxy_for_url(target_url: &str) -> Option<String> {
+    let output = std::process::Command::new("scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_scutil_proxy_output(&stdout, target_url)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn detect_macos_proxy_for_url(_target_url: &str) -> Option<String> {
+    None
+}
+
+#[derive(Clone, Default)]
+pub struct ZammadClient;
 
 impl ZammadClient {
     pub fn new() -> Result<Self, AppError> {
+        Ok(Self)
+    }
+
+    fn build_http_client(
+        target_url: &str,
+        explicit_proxy: Option<&str>,
+    ) -> Result<(Client, String), AppError> {
         let policy = Policy::custom(|attempt| {
             if attempt.previous().len() >= 4 {
                 attempt.stop()
@@ -93,15 +247,32 @@ impl ZammadClient {
             }
         });
 
-        let http = Client::builder()
+        let resolved_proxy = match explicit_proxy.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(p) => Some(p.to_string()),
+            None => detect_macos_proxy_for_url(target_url),
+        };
+
+        let mut builder = Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(20))
             .user_agent("NextioDesk-BigSur/0.1.0")
-            .redirect(policy)
+            .redirect(policy);
+
+        let route_label = if let Some(proxy_url) = resolved_proxy {
+            let proxy = reqwest::Proxy::all(&proxy_url).map_err(|e| {
+                AppError::InvalidUrl(format!("URL proxy non valido ({proxy_url}): {e}"))
+            })?;
+            builder = builder.no_proxy().proxy(proxy);
+            format!("via proxy {proxy_url}")
+        } else {
+            "connessione diretta".to_string()
+        };
+
+        let http = builder
             .build()
             .map_err(|e| AppError::Network(e.to_string()))?;
 
-        Ok(Self { http })
+        Ok((http, route_label))
     }
 
     fn apply_auth(req: RequestBuilder, auth: &AuthSecret) -> RequestBuilder {
@@ -119,13 +290,15 @@ impl ZammadClient {
     pub async fn verify_agent(
         &self,
         base_url: &str,
+        proxy_url: Option<&str>,
         auth: &AuthSecret,
     ) -> Result<ZammadUser, AppError> {
         let endpoint = format!("{base_url}/api/v1/users/me");
-        let resp = Self::apply_auth(self.http.get(&endpoint), auth)
+        let (http, route_label) = Self::build_http_client(&endpoint, proxy_url)?;
+        let resp = Self::apply_auth(http.get(&endpoint), auth)
             .send()
             .await
-            .map_err(map_reqwest_error)?;
+            .map_err(|e| map_reqwest_error(e, &route_label))?;
 
         let status = resp.status();
         if !status.is_success() {
@@ -150,13 +323,15 @@ impl ZammadClient {
     pub async fn fetch_overviews(
         &self,
         base_url: &str,
+        proxy_url: Option<&str>,
         auth: &AuthSecret,
     ) -> Result<Vec<ZammadOverview>, AppError> {
         let endpoint = format!("{base_url}/api/v1/overviews");
-        let resp = Self::apply_auth(self.http.get(&endpoint), auth)
+        let (http, route_label) = Self::build_http_client(&endpoint, proxy_url)?;
+        let resp = Self::apply_auth(http.get(&endpoint), auth)
             .send()
             .await
-            .map_err(map_reqwest_error)?;
+            .map_err(|e| map_reqwest_error(e, &route_label))?;
 
         let status = resp.status();
         if !status.is_success() {
@@ -182,19 +357,19 @@ fn format_error_chain(err: &dyn std::error::Error) -> String {
     parts.join(" → ")
 }
 
-fn map_reqwest_error(err: reqwest::Error) -> AppError {
+fn map_reqwest_error(err: reqwest::Error, route_label: &str) -> AppError {
     let detail = format_error_chain(&err);
     if err.is_timeout() {
         return AppError::Network(format!(
-            "Timeout di connessione verso il server Zammad (verifica URL o VPN): {detail}"
+            "Timeout di connessione verso il server Zammad [{route_label}] (verifica URL, proxy o VPN): {detail}"
         ));
     }
     if err.is_connect() {
         return AppError::Network(format!(
-            "Server Zammad non raggiungibile o certificato TLS non valido: {detail}"
+            "Server Zammad non raggiungibile o certificato TLS non valido [{route_label}]: {detail}"
         ));
     }
-    AppError::Network(detail)
+    AppError::Network(format!("[{route_label}] {detail}"))
 }
 
 async fn map_status_error(status: StatusCode, body: Option<String>) -> AppError {
@@ -255,5 +430,50 @@ mod tests {
             normalize_and_validate_server_url("   "),
             Err(AppError::InvalidUrl(_))
         ));
+    }
+
+    #[test]
+    fn normalizes_optional_proxy_url() {
+        assert_eq!(normalize_optional_proxy_url(None).unwrap(), None);
+        assert_eq!(normalize_optional_proxy_url(Some("   ")).unwrap(), None);
+        assert_eq!(
+            normalize_optional_proxy_url(Some("192.168.0.230:800")).unwrap(),
+            Some("http://192.168.0.230:800".into())
+        );
+        assert_eq!(
+            normalize_optional_proxy_url(Some("http://192.168.0.230:800/")).unwrap(),
+            Some("http://192.168.0.230:800".into())
+        );
+    }
+
+    #[test]
+    fn parses_scutil_proxy_output_and_exceptions() {
+        let sample = r#"
+<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.local
+    1 : localhost
+  }
+  FTPPassive : 1
+  HTTPEnable : 1
+  HTTPPort : 800
+  HTTPProxy : 192.168.0.230
+  HTTPSEnable : 1
+  HTTPSPort : 800
+  HTTPSProxy : 192.168.0.230
+}
+"#;
+        assert_eq!(
+            parse_scutil_proxy_output(sample, "http://192.168.7.29:8080/api/v1/users/me"),
+            Some("http://192.168.0.230:800".into())
+        );
+        assert_eq!(
+            parse_scutil_proxy_output(sample, "https://helpdesk.example.com/api/v1/users/me"),
+            Some("http://192.168.0.230:800".into())
+        );
+        assert_eq!(
+            parse_scutil_proxy_output(sample, "http://zammad.local:8080/api/v1/users/me"),
+            None
+        );
     }
 }

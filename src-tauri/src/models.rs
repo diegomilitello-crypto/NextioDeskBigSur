@@ -36,6 +36,8 @@ pub struct SavedProfileMetadata {
     pub id: String,
     pub label: String,
     pub server_url: String,
+    #[serde(default)]
+    pub proxy_url: Option<String>,
     pub auth_method: AuthMethod,
     pub username: Option<String>,
     pub agent_name: String,
@@ -46,6 +48,8 @@ pub struct SavedProfileMetadata {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ConnectInput {
     pub server_url: String,
+    #[serde(default)]
+    pub proxy_url: Option<String>,
     pub auth_method: AuthMethod,
     pub token: Option<String>,
     pub username: Option<String>,
@@ -114,6 +118,8 @@ pub struct ZammadOverview {
 pub struct ConnectionSession {
     pub profile_id: Option<String>,
     pub server_url: String,
+    #[serde(default)]
+    pub proxy_url: Option<String>,
     pub auth_method: AuthMethod,
     pub saved_in_keychain: bool,
     pub user: ZammadUser,

@@ -13,6 +13,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(state)
         .invoke_handler(tauri::generate_handler![
+            commands::detect_system_proxy,
             commands::list_profiles,
             commands::test_connection,
             commands::connect_zammad,

@@ -78,6 +78,9 @@ export function WorkspaceView({ session, onDisconnected }: WorkspaceViewProps) {
             </span>
           </div>
           <div className="mono server-host">{session.server_url}</div>
+          {session.proxy_url && (
+            <div className="mono small muted">Proxy: {session.proxy_url}</div>
+          )}
           <div className="keychain-pill">
             <KeyRound size={13} />
             {keychainSaved
