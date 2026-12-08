@@ -105,9 +105,7 @@ impl ZammadClient {
     }
 
     fn apply_auth(req: RequestBuilder, auth: &AuthSecret) -> RequestBuilder {
-        let req = req
-            .header("Accept", "application/json")
-            .header("Content-Type", "application/json");
+        let req = req.header("Accept", "application/json");
         match auth {
             AuthSecret::Token { token } => {
                 req.header("Authorization", format!("Token token={}", token.trim()))
@@ -174,18 +172,29 @@ impl ZammadClient {
     }
 }
 
+fn format_error_chain(err: &dyn std::error::Error) -> String {
+    let mut parts = vec![err.to_string()];
+    let mut current = err.source();
+    while let Some(source) = current {
+        parts.push(source.to_string());
+        current = source.source();
+    }
+    parts.join(" → ")
+}
+
 fn map_reqwest_error(err: reqwest::Error) -> AppError {
+    let detail = format_error_chain(&err);
     if err.is_timeout() {
-        return AppError::Network(
-            "Timeout di connessione verso il server Zammad (verifica URL o VPN).".into(),
-        );
+        return AppError::Network(format!(
+            "Timeout di connessione verso il server Zammad (verifica URL o VPN): {detail}"
+        ));
     }
     if err.is_connect() {
         return AppError::Network(format!(
-            "Server Zammad non raggiungibile o certificato TLS non valido: {err}"
+            "Server Zammad non raggiungibile o certificato TLS non valido: {detail}"
         ));
     }
-    AppError::Network(err.to_string())
+    AppError::Network(detail)
 }
 
 async fn map_status_error(status: StatusCode, body: Option<String>) -> AppError {

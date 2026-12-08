@@ -7,5 +7,7 @@
         <key>NSAllowsArbitraryLoads</key>
         <true/>
     </dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Nextio Desk necessita dell'accesso alla rete locale o VPN per collegarsi al tuo server Zammad interno.</string>
 </dict>
 </plist>
