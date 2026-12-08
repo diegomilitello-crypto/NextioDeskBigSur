@@ -50,7 +50,7 @@ export function ConnectionForm({
   onConnected,
   onProfilesChanged,
 }: ConnectionFormProps) {
-  const [serverUrl, setServerUrl] = useState("http://192.168.7.29:8080");
+  const [serverUrl, setServerUrl] = useState("");
   const [authMethod, setAuthMethod] = useState<AuthMethod>("token");
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("");
@@ -247,7 +247,7 @@ export function ConnectionForm({
               <input
                 id="server-url"
                 type="text"
-                placeholder="http://192.168.7.29:8080"
+                placeholder="https://helpdesk.esempio.it o http://IP:8080"
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
                 autoComplete="url"
