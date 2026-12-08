@@ -22,6 +22,12 @@ L'applicazione consente agli agenti di collegarsi direttamente alla propria ista
 - **Salvataggio sicuro nel Portachiavi di macOS (Keychain)**: token e password vengono conservati nel Keychain di sistema; localmente restano soltanto i metadati non sensibili per mostrare l'elenco delle connessioni salvate e consentire l'accesso rapido o la rimozione in qualsiasi momento.
 - **Vista profilo e Overviews live**: mostra protocollo attivo, dettagli dell'account agente (nome, login, email, ID, ruoli e gruppi) ed elenco aggiornato delle Overviews Zammad (`/api/v1/overviews`).
 
+## Download
+
+Scarica l'ultima versione per macOS Big Sur (`.dmg` o `.app.zip`) dalla pagina delle release:
+
+👉 **[Scarica Nextio Desk per macOS](https://github.com/diegomilitello-crypto/NextioDeskBigSur/releases/latest)**
+
 ## Requisiti e primo avvio su macOS
 
 - **Sistema operativo**: macOS Big Sur 11.0 o successivo (Mac Intel e Apple Silicon).
